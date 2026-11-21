@@ -94,4 +94,35 @@ import Testing
         let image = try #require(PEIcon.largestImage(fromPE: data))
         #expect(image.width >= 32)
     }
+
+    @Test func suggestedNames() {
+        #expect(FileInspector.suggestedName(for: URL(fileURLWithPath: "/d/npp.8.7.9.Installer.x64.exe")) == "Npp")
+        #expect(FileInspector.suggestedName(for: URL(fileURLWithPath: "/d/putty-64bit-0.83-installer.msi")) == "Putty")
+        var info = WindowsFileInfo(kind: .installer("NSIS")); info.productName = "Notepad++"
+        #expect(FileInspector.suggestedName(for: URL(fileURLWithPath: "/d/x.exe"), info: info) == "Notepad++")
+    }
+
+    @Test func inspectorClassifiesByExtension() {
+        #expect(FileInspector.inspect(URL(fileURLWithPath: "/d/a.msi")).isInstaller)
+        #expect(FileInspector.inspect(URL(fileURLWithPath: "/d/a.zip")).kind == .archive)
+        #expect(FileInspector.inspect(URL(fileURLWithPath: "/d/a.bat")).kind == .script)
+        #expect(FileInspector.inspect(Data("hello".utf8), fileName: "x").kind == .unknown)
+    }
+
+    @Test func rankingPrefersNamedExe() {
+        let urls = [URL(fileURLWithPath: "/g/Game/tools/editor.exe"), URL(fileURLWithPath: "/g/Game/Bin/MyGame.exe")]
+        #expect(ProgramScanner.rank(urls, name: "My Game").first?.lastPathComponent == "MyGame.exe")
+    }
+
+    @Test func zDriveMapsToMac() {
+        #expect(BottleManager(paths: tmp).unixPath("Z:/Users/x/game.exe", in: "b").path == "/Users/x/game.exe")
+    }
+
+    @Test func inspectsRealExe() throws {
+        guard let wine = WineLocator.find() else { return }
+        let exe = wine.binDirectory.deletingLastPathComponent().appendingPathComponent("lib/wine/i386-windows/notepad.exe")
+        guard FileManager.default.fileExists(atPath: exe.path) else { return }
+        let info = FileInspector.inspect(exe)
+        #expect(info.kind == .portable && info.architecture == "x86" && !info.isConsole)
+    }
 }

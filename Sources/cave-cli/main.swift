@@ -72,18 +72,43 @@ do {
         print("✓ \(app.name) ajouté (bouteille \(app.bottleID), icône : \(app.iconFile ?? "aucune"))")
 
     case "add":
-        // cave add <installeur|exe> --name Nom [--portable]
-        guard let path = args.first else { fail("usage : cave add <fichier> --name Nom [--portable]") }
+        // cave add <fichier> [--name Nom] [--portable|--installer]
+        guard let path = args.first else { fail("usage : cave add <fichier> [--name Nom] [--portable|--installer]") }
         args.removeFirst()
         let file = URL(fileURLWithPath: path)
-        let portable = args.contains("--portable")
-        let name = option("--name") ?? file.deletingPathExtension().lastPathComponent
+        let info = FileInspector.inspect(file)
+        print("  \(info.summary)")
+        let kind: RecipeEngine.CustomKind = args.contains("--portable") ? .portable : args.contains("--installer") ? .installer : .auto
+        let name = option("--name") ?? FileInspector.suggestedName(for: file, info: info)
         let engine = RecipeEngine(paths: paths, wine: requireWine())
-        let (bottle, candidates) = try await engine.installCustom(file, name: name, kind: portable ? .portable : .installer, progress: printStep)
+        let (bottle, candidates) = try await engine.installCustom(file, name: name, kind: kind, progress: printStep)
         guard let exe = candidates.first else { fail("aucun .exe trouvé dans la bouteille \(bottle.id)") }
-        if candidates.count > 1 { print("Candidats :\n" + candidates.map { "   \($0.path)" }.joined(separator: "\n")) }
+        if candidates.count > 1 { print("Candidats :\n" + candidates.prefix(8).map { "   \($0.path)" }.joined(separator: "\n")) }
         let app = try engine.register(name: name, bottle: bottle, exe: exe)
         print("✓ \(app.name) → \(app.exePath)")
+
+    case "open":
+        // cave open <fichier.exe> : lance sans rien ajouter à la bibliothèque
+        guard let path = args.first else { fail("usage : cave open <fichier.exe|.msi|.bat>") }
+        let file = URL(fileURLWithPath: path).standardizedFileURL
+        let engine = RecipeEngine(paths: paths, wine: requireWine())
+        let bottle = try await engine.quickBottle()
+        let process = try engine.runner.launch(bottle, executable: file, arguments: Array(args.dropFirst()))
+        print("Lancé \(file.lastPathComponent) dans « \(bottle.name) » (pid \(process.processIdentifier)).")
+        process.waitUntilExit()
+
+    case "import":
+        // cave import <dossier> : chaque sous-dossier avec un .exe devient une appli (rien n'est copié)
+        guard let path = args.first else { fail("usage : cave import <dossier>") }
+        let engine = RecipeEngine(paths: paths, wine: requireWine())
+        let added = try await engine.importFolder(URL(fileURLWithPath: path)) { print("  → \($0)") }
+        for app in added { print("✓ \(app.name) → \(app.exePath)") }
+
+    case "inspect":
+        guard let path = args.first else { fail("usage : cave inspect <fichier>") }
+        let file = URL(fileURLWithPath: path)
+        let info = FileInspector.inspect(file)
+        print("\(info.summary)\nnom proposé : \(FileInspector.suggestedName(for: file, info: info))")
 
     case "apps":
         for app in library.load() {
@@ -149,7 +174,10 @@ do {
           install-wine                   télécharge un build Wine (Gcenx)
           recipes                        liste le catalogue
           install <recette> [--file f]   installe une recette
-          add <fichier> --name N [--portable]   ajoute un .exe/.msi hors catalogue
+          add <fichier> [--name N]       ajoute n'importe quel .exe/.msi/.zip/.bat (type détecté)
+          open <fichier>                 lance un exe une fois, sans l'ajouter
+          import <dossier>               ajoute tous les jeux/applis d'un dossier (sans copie)
+          inspect <fichier>              installeur ? portable ? 32/64 bits ? .NET ?
           apps | launch <appli> | remove <appli> | shortcut <appli>
           bottles | run <bouteille> <exe> | winetricks <bouteille> <verbes…> | scan <bouteille>
           icon <exe> <png>               extrait l'icône d'un exe

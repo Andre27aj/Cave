@@ -27,6 +27,22 @@ Wine est détecté automatiquement (`/Applications/Wine Stable.app`, Homebrew…
 dans `~/Library/Application Support/Cave/Wine`.
 Pour la plupart des dépendances winetricks : `brew install cabextract`.
 
+## Lancer n'importe quelle appli Windows
+
+- **Double-clic sur un `.exe` / `.msi` / `.bat` dans le Finder** (ou clic droit → Ouvrir avec → Cave), ou glisser-déposer dans la fenêtre.
+- Cave **détecte le type** du fichier : installeur (NSIS, Inno Setup, MSI, InstallShield, WiX…), programme portable,
+  archive `.zip`, script ; ainsi que 32/64 bits, .NET, et le vrai nom du produit (ressources de version).
+- **Installeur** → bouteille dédiée, installation, puis Cave trouve l'exe installé (classé par pertinence).
+- **Portable** → copié dans la bouteille (avec son dossier s'il contient DLL/données).
+- **Archive `.zip`** → décompressée ; si elle contient un installeur, il est lancé.
+- **Juste l'ouvrir** → lancé une fois dans la bouteille partagée « Lancement rapide », sans l'ajouter.
+- **Importer un dossier** (façon GameHub) : chaque sous-dossier avec un `.exe` devient une appli de la bibliothèque,
+  sans rien copier (lancé via le lecteur `Z:`) — pratique pour un disque externe plein de jeux.
+- Réglages par appli : version de Windows, DXVK, **HUD Metal (FPS)**, **msync**, dépendances winetricks.
+
+Limites de Wine : les jeux avec anti-triche noyau (Valorant, Fortnite…), les pilotes matériels et certains DRM
+ne marchent pas, quelle que soit l'interface.
+
 ## CLI `cave` (tester des recettes sans interface)
 
 ```sh
@@ -34,7 +50,10 @@ cave status                       # Wine, winetricks, cabextract
 cave recipes                      # catalogue
 cave install 7zip                 # recette complète : bouteille → deps → installeur → bibliothèque
 cave install multisim --file ~/Downloads/NI_Circuit_Design_Suite.exe
-cave add ~/Downloads/setup.exe --name "Mon Appli"   # hors catalogue
+cave add ~/Downloads/setup.exe   # n'importe quel .exe/.msi/.zip/.bat, type détecté
+cave open ~/Downloads/outil.exe  # lancer une fois sans l'ajouter
+cave import /Volumes/Jeux        # chaque sous-dossier → une appli (sans copie)
+cave inspect fichier.exe         # installeur ? portable ? 32/64 bits ? .NET ?
 cave launch 7-zip | cave shortcut 7-zip | cave remove 7-zip
 cave run <bouteille> "C:/Program Files/App/app.exe"
 cave winetricks <bouteille> corefonts vcrun2019

@@ -131,34 +131,161 @@ public struct RecipeEngine: Sendable {
 
     // MARK: Appli hors catalogue
 
-    public enum CustomKind: Sendable { case installer, portable }
+    public enum CustomKind: Sendable { case auto, installer, portable, archive }
 
-    /// Installe un `.exe`/`.msi` glissé-déposé. Renvoie la bouteille et les exe candidats trouvés.
-    public func installCustom(_ file: URL, name: String, kind: CustomKind,
+    /// Installe n'importe quel fichier Windows (installeur, exe portable, .zip, .bat).
+    /// Renvoie la bouteille et les exe candidats, les plus probables d'abord.
+    public func installCustom(_ file: URL, name: String, kind: CustomKind = .auto,
                               progress: Progress = { _ in }) async throws -> (Bottle, [URL]) {
+        let info = FileInspector.inspect(file)
+        let resolved: CustomKind
+        switch kind {
+        case .auto:
+            switch info.kind {
+            case .installer: resolved = .installer
+            case .archive: resolved = .archive
+            default: resolved = .portable
+            }
+        default: resolved = kind
+        }
+
         progress(.creatingBottle)
         let bottle = try await bottles.create(name: name, wine: wine)
         do {
-            switch kind {
-            case .portable:
-                let dir = bottles.driveC(bottle.id).appendingPathComponent("Program Files/\(name)")
-                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                let dest = dir.appendingPathComponent(file.lastPathComponent)
-                try FileManager.default.copyItem(at: file, to: dest)
-                return (bottle, [dest])
+            let scanner = ProgramScanner(bottles: bottles)
+            let appDir = bottles.driveC(bottle.id).appendingPathComponent("Program Files/\(name)")
+            switch resolved {
+            case .portable, .auto:
+                try FileManager.default.createDirectory(at: appDir, withIntermediateDirectories: true)
+                if Self.isSelfContainedFolder(file.deletingLastPathComponent()) {
+                    // L'exe a besoin de ses DLL et données : on copie tout le dossier.
+                    try Self.copyContents(of: file.deletingLastPathComponent(), to: appDir)
+                } else {
+                    try FileManager.default.copyItem(at: file, to: appDir.appendingPathComponent(file.lastPathComponent))
+                }
+                let main = appDir.appendingPathComponent(file.lastPathComponent)
+                let others = ProgramScanner.rank(scanner.scan(folder: appDir), name: name).filter { $0 != main }
+                return (bottle, [main] + others)
+
+            case .archive:
+                progress(.configuring("extraction"))
+                let tmp = paths.cache.appendingPathComponent("extract/\(bottle.id)")
+                try? FileManager.default.removeItem(at: tmp)
+                try paths.ensure(tmp)
+                defer { try? FileManager.default.removeItem(at: tmp) }
+                try await Shell.run(URL(fileURLWithPath: "/usr/bin/ditto"), ["-x", "-k", file.path, tmp.path], check: true)
+                let root = Self.singleSubfolder(tmp) ?? tmp
+                if let setup = Self.findInstaller(in: root) {
+                    let before = scanner.scan(bottle.id)
+                    progress(.installing)
+                    _ = try await runner.runInstaller(bottle, file: setup, args: [])
+                    progress(.scanning)
+                    let found = scanner.newExecutables(bottle.id, before: before)
+                    return (bottle, ProgramScanner.rank(found.isEmpty ? scanner.scan(bottle.id) : found, name: name))
+                }
+                try FileManager.default.createDirectory(at: appDir, withIntermediateDirectories: true)
+                try Self.copyContents(of: root, to: appDir)
+                progress(.scanning)
+                return (bottle, ProgramScanner.rank(scanner.scan(folder: appDir), name: name))
+
             case .installer:
-                let scanner = ProgramScanner(bottles: bottles)
                 let before = scanner.scan(bottle.id)
                 progress(.installing)
                 _ = try await runner.runInstaller(bottle, file: file, args: [])
                 progress(.scanning)
                 let found = scanner.newExecutables(bottle.id, before: before)
-                return (bottle, found.isEmpty ? scanner.scan(bottle.id) : found)
+                return (bottle, ProgramScanner.rank(found.isEmpty ? scanner.scan(bottle.id) : found, name: name))
             }
         } catch {
+            preserveLogs(bottle)
             try? await bottles.delete(bottle.id, wine: wine)
             throw error
         }
+    }
+
+    /// Un dossier "à soi" (pas Téléchargements/Bureau) qui contient des DLL ou des données à côté de l'exe.
+    static func isSelfContainedFolder(_ dir: URL) -> Bool {
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
+        let generic = ["", "/Downloads", "/Desktop", "/Documents", "/Téléchargements"].map { home + $0 }
+        if generic.contains(dir.standardizedFileURL.path) || dir.path == "/" { return false }
+        guard let items = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey]) else { return false }
+        if items.count > 500 { return false }
+        return items.contains { ["dll", "pak", "dat", "ini", "cfg"].contains($0.pathExtension.lowercased()) || $0.hasDirectoryPath }
+    }
+
+    static func copyContents(of src: URL, to dest: URL) throws {
+        let fm = FileManager.default
+        for item in try fm.contentsOfDirectory(at: src, includingPropertiesForKeys: nil) {
+            let target = dest.appendingPathComponent(item.lastPathComponent)
+            try? fm.removeItem(at: target)
+            try fm.copyItem(at: item, to: target)
+        }
+    }
+
+    /// Une archive qui ne contient qu'un dossier : on descend dedans.
+    static func singleSubfolder(_ dir: URL) -> URL? {
+        let items = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: .skipsHiddenFiles))?
+            .filter { $0.lastPathComponent != "__MACOSX" } ?? []
+        guard items.count == 1, items[0].hasDirectoryPath else { return nil }
+        return items[0]
+    }
+
+    /// Installeur à la racine d'une archive (setup.exe, *.msi).
+    static func findInstaller(in dir: URL) -> URL? {
+        let items = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        if let msi = items.first(where: { $0.pathExtension.lowercased() == "msi" }) { return msi }
+        let exes = items.filter { $0.pathExtension.lowercased() == "exe" }
+        if exes.count <= 2, let setup = exes.first(where: { FileInspector.inspect($0).isInstaller }) { return setup }
+        return nil
+    }
+
+    // MARK: Import d'un dossier (jeux/applis déjà installés ailleurs)
+
+    /// Ajoute chaque sous-dossier contenant un `.exe` comme appli, sans rien copier :
+    /// les programmes restent où ils sont (lancés via le lecteur Z:) et partagent une bouteille.
+    public func importFolder(_ dir: URL, progress: @Sendable (String) -> Void = { _ in }) async throws -> [InstalledApp] {
+        let fm = FileManager.default
+        let scanner = ProgramScanner(bottles: bottles)
+        var entries: [(name: String, exe: URL)] = []
+        let subs = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)) ?? []
+        for sub in subs.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) where sub.hasDirectoryPath {
+            let name = sub.lastPathComponent
+            let candidates = ProgramScanner.rank(scanner.scan(folder: sub).filter { !FileInspector.inspect($0).isInstaller }, name: name)
+            if let exe = candidates.first { entries.append((name, exe)) }
+        }
+        // Le dossier lui-même est peut-être une appli.
+        if entries.isEmpty, let exe = ProgramScanner.rank(scanner.scan(folder: dir), name: dir.lastPathComponent).first {
+            entries.append((dir.lastPathComponent, exe))
+        }
+        guard !entries.isEmpty else { throw CaveError.invalid("Aucun programme Windows trouvé dans \(dir.lastPathComponent).") }
+
+        progress("Création de la bouteille…")
+        let bottle = try await bottles.create(name: dir.lastPathComponent, wine: wine)
+        var added: [InstalledApp] = []
+        for entry in entries {
+            progress("Ajout de \(entry.name)…")
+            added.append(try registerExternal(name: entry.name, bottle: bottle, exe: entry.exe))
+        }
+        return added
+    }
+
+    /// Enregistre un exe situé hors de la bouteille (chemin Z:\…), sans le copier.
+    public func registerExternal(name: String, bottle: Bottle, exe: URL) throws -> InstalledApp {
+        let winPath = "Z:" + exe.standardizedFileURL.path
+        let app = InstalledApp(name: name, bottleID: bottle.id, exePath: winPath,
+                               iconFile: bottles.extractIcon(exe: exe, bottleID: bottle.id, name: name))
+        try library.add(app)
+        return app
+    }
+
+    // MARK: Lancement rapide (sans ajouter à la bibliothèque)
+
+    public static let quickBottleID = "lancement-rapide"
+
+    /// Bouteille partagée pour ouvrir un exe une fois, sans l'installer.
+    public func quickBottle() async throws -> Bottle {
+        if let b = bottles.load(Self.quickBottleID) { return b }
+        return try await bottles.create(name: "Lancement rapide", id: Self.quickBottleID, wine: wine)
     }
 
     /// Enregistre l'exe choisi par l'utilisateur dans la bibliothèque.

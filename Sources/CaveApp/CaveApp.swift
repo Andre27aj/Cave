@@ -2,8 +2,19 @@ import SwiftUI
 import AppKit
 import CaveCore
 
+/// Reçoit les fichiers ouverts depuis le Finder (double-clic sur un .exe, « Ouvrir avec »).
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    var onOpen: (([URL]) -> Void)?
+    var pending: [URL] = []
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        if let onOpen { onOpen(urls) } else { pending += urls }
+    }
+}
+
 @main
 struct CaveApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model = AppModel()
 
     init() {
@@ -13,11 +24,17 @@ struct CaveApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("Cave") {
+        // Fenêtre unique : ouvrir un .exe depuis le Finder ne crée pas de nouvelle fenêtre.
+        Window("Cave", id: "main") {
             ContentView()
                 .environment(model)
                 .frame(minWidth: 820, minHeight: 540)
-                .task { await model.bootstrap() }
+                .task {
+                    let model = model
+                    delegate.onOpen = { urls in Task { @MainActor in model.open(urls) } }
+                    await model.bootstrap()
+                    if !delegate.pending.isEmpty { model.open(delegate.pending); delegate.pending = [] }
+                }
         }
         .windowToolbarStyle(.unified)
         .commands {
@@ -72,6 +89,8 @@ struct ContentView: View {
         .sheet(item: $model.customPick) { pick in
             PickExecutableSheet(pick: pick)
         }
+        .sheet(item: $model.pendingFile) { file in AddCustomSheet(file: file) }
+        .onChange(of: model.pendingFile) { if model.pendingFile != nil { section = .library } }
     }
 }
 

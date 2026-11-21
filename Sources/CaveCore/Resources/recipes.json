@@ -71,6 +71,29 @@
     "status": "works"
   },
   {
+    "id": "steam",
+    "name": "Steam (Windows)",
+    "summary": "Le client Steam pour Windows, pour les jeux qui n'existent pas sur Mac.",
+    "category": "Jeux",
+    "homepage": "https://store.steampowered.com",
+    "installer_url": "https://cdn.akamai.steamstatic.com/client/installer/SteamSetup.exe",
+    "installer_args": [
+      "/S"
+    ],
+    "winetricks": [],
+    "dxvk": true,
+    "exe_path": "C:/Program Files (x86)/Steam/steam.exe",
+    "arguments": [
+      "-cef-disable-gpu",
+      "-cef-disable-sandbox"
+    ],
+    "env": {
+      "WINEMSYNC": "1"
+    },
+    "status": "partial",
+    "notes": "La boutique peut s'afficher en noir au premier lancement : patiente ou relance. Les jeux avec anti-triche (Valorant, Fortnite…) ne marchent pas sous Wine."
+  },
+  {
     "id": "multisim",
     "name": "NI Multisim",
     "summary": "Simulation de circuits de National Instruments.",

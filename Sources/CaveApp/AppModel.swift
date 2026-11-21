@@ -27,6 +27,8 @@ final class AppModel {
     var running: [UUID: Process] = [:]
     var errorMessage: String?
     var customPick: CustomPick?
+    /// Fichier Windows en attente (glissé, importé ou ouvert depuis le Finder).
+    var pendingFile: URL?
     var iconCache: [UUID: NSImage] = [:]
 
     var remoteRecipesURL: String {
@@ -103,7 +105,41 @@ final class AppModel {
 
     // MARK: Hors catalogue
 
-    func addCustom(_ file: URL, name: String, kind: RecipeEngine.CustomKind) async {
+    /// Fichiers reçus du Finder (« Ouvrir avec Cave », double-clic sur un .exe).
+    func open(_ urls: [URL]) {
+        for url in urls {
+            if url.hasDirectoryPath { Task { await importFolder(url) } } else { pendingFile = url }
+        }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// Lance un exe une fois, dans la bouteille partagée « Lancement rapide ».
+    func quickRun(_ file: URL) async {
+        jobs["custom"] = "Préparation du lancement rapide…"
+        defer { jobs["custom"] = nil }
+        do {
+            let engine = RecipeEngine(paths: paths, wine: try requireWine())
+            let bottle = try await engine.quickBottle()
+            _ = try engine.runner.launch(bottle, executable: file)
+        } catch { report(error) }
+    }
+
+    /// Ajoute tous les programmes d'un dossier (jeux déjà installés, disque externe…) sans les copier.
+    func importFolder(_ dir: URL) async {
+        jobs["custom"] = "Analyse de \(dir.lastPathComponent)…"
+        defer { jobs["custom"] = nil }
+        let scoped = dir.startAccessingSecurityScopedResource()
+        defer { if scoped { dir.stopAccessingSecurityScopedResource() } }
+        do {
+            let engine = RecipeEngine(paths: paths, wine: try requireWine())
+            _ = try await engine.importFolder(dir) { msg in
+                Task { @MainActor in if self.jobs["custom"] != nil { self.jobs["custom"] = msg } }
+            }
+            reloadApps()
+        } catch { report(error) }
+    }
+
+    func addCustom(_ file: URL, name: String, kind: RecipeEngine.CustomKind = .auto) async {
         let key = "custom"
         jobs[key] = "Démarrage…"
         defer { jobs[key] = nil }

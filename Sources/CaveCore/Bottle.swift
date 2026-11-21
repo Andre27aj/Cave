@@ -74,8 +74,9 @@ public struct BottleManager: Sendable {
     }
 
     /// Crée le dossier, écrit les métadonnées puis initialise le préfixe avec `wineboot`.
-    public func create(name: String, windowsVersion: String = "win10", wine: WineInstallation) async throws -> Bottle {
-        let bottle = Bottle(id: uniqueID(for: name), name: name, windowsVersion: windowsVersion)
+    public func create(name: String, id: String? = nil, windowsVersion: String = "win10",
+                       wine: WineInstallation) async throws -> Bottle {
+        let bottle = Bottle(id: id ?? uniqueID(for: name), name: name, windowsVersion: windowsVersion)
         try save(bottle)
         try paths.ensure(logsDirectory(bottle.id))
         let runner = WineRunner(wine: wine, bottles: self)
@@ -102,6 +103,7 @@ public struct BottleManager: Sendable {
             let drive = p.prefix(1).lowercased()
             p.removeFirst(2)
             while p.hasPrefix("/") { p.removeFirst() }
+            if drive == "z" { return URL(fileURLWithPath: "/" + p) }   // Z: = racine du Mac
             let root = drive == "c" ? driveC(bottleID) : prefix(bottleID).appendingPathComponent("dosdevices/\(drive):")
             return p.isEmpty ? root : root.appendingPathComponent(p)
         }

@@ -52,6 +52,12 @@ struct AppSettingsView: View {
         }
     }
 
+    /// Une variable d'environnement de la bouteille vue comme un interrupteur ("1" / absente).
+    func flag(_ bottle: Binding<Bottle>, _ key: String) -> Binding<Bool> {
+        Binding(get: { bottle.wrappedValue.env[key] == "1" },
+                set: { bottle.wrappedValue.env[key] = $0 ? "1" : nil })
+    }
+
     var general: some View {
         Form {
             TextField("Nom", text: $name)
@@ -61,6 +67,10 @@ struct AppSettingsView: View {
                 }
                 Toggle("DXVK (DirectX 9-11 → Vulkan → Metal)", isOn: binding.dxvk)
                     .help("Recommandé pour les jeux. Installé via winetricks au premier usage.")
+                Toggle("Afficher FPS et perfs (HUD Metal)", isOn: flag(binding, "MTL_HUD_ENABLED"))
+                    .help("Superpose le compteur d'images/s de macOS par-dessus le jeu.")
+                Toggle("Synchronisation rapide (msync)", isOn: flag(binding, "WINEMSYNC"))
+                    .help("Réduit la charge CPU de beaucoup de jeux. Désactive si l'appli se fige.")
                 LabeledContent("Variables d'env.") {
                     Text(binding.wrappedValue.env.isEmpty ? "aucune" : binding.wrappedValue.env.map { "\($0)=\($1)" }.sorted().joined(separator: " "))
                         .font(.caption.monospaced()).foregroundStyle(.secondary)

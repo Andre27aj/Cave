@@ -54,4 +54,32 @@ public struct ProgramScanner: Sendable {
         let old = Set(before.map(\.path))
         return scan(bottleID).filter { !old.contains($0.path) }
     }
+
+    /// `.exe` probables dans un dossier précis (appli portable, archive).
+    public func scan(folder: URL) -> [URL] {
+        guard let walker = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil,
+                                                          options: [.skipsHiddenFiles]) else { return [] }
+        var results: [URL] = []
+        for case let url as URL in walker {
+            if url.pathComponents.count - folder.pathComponents.count > 4 { walker.skipDescendants(); continue }
+            if Self.isLikelyApp(url) { results.append(url) }
+        }
+        return results
+    }
+
+    /// Classe les candidats : nom proche de l'appli, peu profond, gros fichier.
+    public static func rank(_ urls: [URL], name: String) -> [URL] {
+        let key = name.slug.replacingOccurrences(of: "-", with: "")
+        func score(_ u: URL) -> Int {
+            let exe = u.deletingPathExtension().lastPathComponent.slug.replacingOccurrences(of: "-", with: "")
+            var s = 0
+            if !key.isEmpty, exe == key { s += 1000 } else if !key.isEmpty, exe.contains(key) || key.contains(exe) { s += 500 }
+            s -= u.pathComponents.count * 20
+            let size = (try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            s += min(size / 1_000_000, 100)
+            if exe.hasSuffix("64") { s += 5 }
+            return s
+        }
+        return urls.sorted { score($0) > score($1) }
+    }
 }

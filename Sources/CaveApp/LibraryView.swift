@@ -8,14 +8,17 @@ struct LibraryView: View {
 
     @State private var dropTargeted = false
     @State private var importing = false
-    @State private var pendingFile: URL?
+    @State private var importingFolder = false
     @State private var settingsFor: InstalledApp?
     @State private var search = ""
 
     static let windowsTypes: [UTType] = [
         UTType(filenameExtension: "exe") ?? .data,
         UTType(filenameExtension: "msi") ?? .data,
+        UTType(filenameExtension: "bat") ?? .data,
+        .zip,
     ]
+    static let windowsExtensions: Set<String> = ["exe", "msi", "zip", "bat", "cmd"]
 
     var filtered: [InstalledApp] {
         search.isEmpty ? model.apps : model.apps.filter { $0.name.localizedCaseInsensitiveContains(search) }
@@ -27,7 +30,7 @@ struct LibraryView: View {
                 ContentUnavailableView {
                     Label("Ta bibliothèque est vide", systemImage: "square.grid.2x2")
                 } description: {
-                    Text("Installe une appli depuis le catalogue, ou glisse un installeur .exe / .msi ici.")
+                    Text("Installe une appli depuis le catalogue, ou glisse ici n'importe quel .exe, .msi, .zip, ou un dossier de jeux.")
                 } actions: {
                     Button("Ouvrir le catalogue", action: goToCatalog).buttonStyle(.borderedProminent)
                     Button("Ajouter un .exe…") { importing = true }
@@ -50,21 +53,30 @@ struct LibraryView: View {
             }
         }
         .dropDestination(for: URL.self) { urls, _ in
-            guard let url = urls.first(where: { ["exe", "msi"].contains($0.pathExtension.lowercased()) }) else { return false }
-            pendingFile = url
+            let accepted = urls.filter { $0.hasDirectoryPath || Self.windowsExtensions.contains($0.pathExtension.lowercased()) }
+            guard !accepted.isEmpty else { return false }
+            model.open(accepted)
             return true
         } isTargeted: { dropTargeted = $0 }
         .navigationTitle("Bibliothèque")
         .searchable(text: $search, placement: .toolbar, prompt: "Rechercher")
         .toolbar {
-            Button { importing = true } label: { Label("Ajouter un .exe", systemImage: "plus") }
-                .help("Ajouter une appli Windows hors catalogue")
+            Menu {
+                Button("Ajouter un fichier (.exe, .msi, .zip)…") { importing = true }
+                Button("Importer un dossier de jeux / d'applis…") { importingFolder = true }
+            } label: { Label("Ajouter", systemImage: "plus") }
+                .help("Ajouter n'importe quelle appli Windows")
                 .disabled(model.jobs["custom"] != nil)
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: Self.windowsTypes) { result in
-            if case let .success(url) = result { pendingFile = url }
+            if case let .success(url) = result { model.pendingFile = url }
         }
-        .sheet(item: $pendingFile) { file in AddCustomSheet(file: file) }
+        .background {
+            // Second sélecteur séparé : SwiftUI n'accepte qu'un fileImporter par vue.
+            Color.clear.fileImporter(isPresented: $importingFolder, allowedContentTypes: [.folder]) { result in
+                if case let .success(url) = result { Task { await model.importFolder(url) } }
+            }
+        }
         .sheet(item: $settingsFor) { app in AppSettingsView(app: app) }
     }
 }
@@ -180,47 +192,82 @@ struct AddCustomSheet: View {
     @Environment(\.dismiss) private var dismiss
     let file: URL
     @State private var name = ""
-    @State private var portable = false
+    @State private var kind: RecipeEngine.CustomKind = .installer
+    @State private var info: WindowsFileInfo?
+
+    var canQuickRun: Bool { ["exe", "bat", "cmd", "msi"].contains(file.pathExtension.lowercased()) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("Ajouter une appli Windows").font(.title2.bold())
-            Text(file.lastPathComponent).font(.callout.monospaced()).foregroundStyle(.secondary)
+            HStack(spacing: 14) {
+                AppIconView(image: icon, size: 48)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Ajouter une appli Windows").font(.title2.bold())
+                    Text(file.lastPathComponent).font(.callout.monospaced()).foregroundStyle(.secondary)
+                    if let info { Tag(info.summary) }
+                }
+            }
             Form {
                 TextField("Nom", text: $name)
-                Picker("Ce fichier est", selection: $portable) {
-                    Text("un installeur (setup.exe, .msi)").tag(false)
-                    Text("l'appli elle-même (portable)").tag(true)
+                Picker("Ce fichier est", selection: $kind) {
+                    Text("un installeur (setup.exe, .msi)").tag(RecipeEngine.CustomKind.installer)
+                    Text("l'appli elle-même (portable)").tag(RecipeEngine.CustomKind.portable)
+                    Text("une archive .zip").tag(RecipeEngine.CustomKind.archive)
                 }
                 .pickerStyle(.radioGroup)
-                .disabled(file.pathExtension.lowercased() == "msi")
             }
-            Text("Une bouteille dédiée (un faux C:\\ isolé) sera créée pour cette appli. Si l'installeur ouvre des fenêtres, suis-les normalement.")
-                .font(.footnote).foregroundStyle(.secondary)
+            Text(hint).font(.footnote).foregroundStyle(.secondary)
+            if info?.kind == .unknown {
+                Text("Ce fichier ne ressemble pas à un programme Windows. Cave va quand même essayer.")
+                    .font(.footnote).foregroundStyle(.orange)
+            }
             HStack {
+                if canQuickRun {
+                    Button("Juste l'ouvrir") {
+                        dismiss()
+                        Task { await model.quickRun(file) }
+                    }
+                    .help("Lance le fichier une fois, sans l'ajouter à la bibliothèque")
+                }
                 Spacer()
                 Button("Annuler", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Installer") {
+                Button(kind == .installer ? "Installer" : "Ajouter") {
                     let n = name.trimmingCharacters(in: .whitespaces)
-                    let kind: RecipeEngine.CustomKind = portable ? .portable : .installer
+                    let chosen = kind
                     dismiss()
-                    Task { await model.addCustom(file, name: n.isEmpty ? defaultName : n, kind: kind) }
+                    Task { await model.addCustom(file, name: n.isEmpty ? defaultName : n, kind: chosen) }
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(model.wine == nil)
             }
+            .disabled(model.wine == nil)
         }
         .padding(24)
-        .frame(width: 460)
-        .onAppear { name = defaultName }
+        .frame(width: 480)
+        .onAppear {
+            let detected = FileInspector.inspect(file)
+            info = detected
+            name = FileInspector.suggestedName(for: file, info: detected)
+            switch detected.kind {
+            case .installer: kind = .installer
+            case .archive: kind = .archive
+            default: kind = .portable
+            }
+        }
     }
 
-    var defaultName: String {
-        var base = file.deletingPathExtension().lastPathComponent
-        for noise in ["setup", "installer", "install", "x64", "win64", "_", "-"] {
-            base = base.replacingOccurrences(of: noise, with: " ", options: .caseInsensitive)
+    var defaultName: String { FileInspector.suggestedName(for: file, info: info) }
+
+    var hint: String {
+        switch kind {
+        case .installer: "Une bouteille dédiée (un faux C:\\ isolé) sera créée. Suis l'installeur normalement ; Cave trouvera ensuite le programme installé."
+        case .archive: "L'archive est décompressée dans une bouteille dédiée. Si elle contient un installeur, il est lancé."
+        default: "Le programme est copié dans une bouteille dédiée (avec son dossier s'il contient des DLL ou des données)."
         }
-        return base.split(separator: " ").joined(separator: " ").capitalized
+    }
+
+    var icon: NSImage? {
+        guard let data = try? Data(contentsOf: file, options: .mappedIfSafe), let cg = PEIcon.largestImage(fromPE: data) else { return nil }
+        return NSImage(cgImage: cg, size: .zero)
     }
 }
 
