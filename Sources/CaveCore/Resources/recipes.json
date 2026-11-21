@@ -1,0 +1,89 @@
+[
+  {
+    "id": "wine-notepad",
+    "name": "Bloc-notes",
+    "summary": "Le Bloc-notes fourni avec Wine. Idéal pour vérifier que tout marche.",
+    "category": "Outils",
+    "exe_path": "C:/windows/notepad.exe",
+    "status": "works"
+  },
+  {
+    "id": "winemine",
+    "name": "Démineur",
+    "summary": "Le démineur de Wine, sans rien télécharger.",
+    "category": "Jeux",
+    "exe_path": "C:/windows/system32/winemine.exe",
+    "status": "works"
+  },
+  {
+    "id": "7zip",
+    "name": "7-Zip",
+    "summary": "Gestionnaire d'archives (7z, zip, rar…).",
+    "category": "Outils",
+    "homepage": "https://www.7-zip.org",
+    "installer_url": "https://www.7-zip.org/a/7z2409-x64.exe",
+    "installer_sha256": "bdd1a33de78618d16ee4ce148b849932c05d0015491c34887846d431d29f308e",
+    "installer_args": [
+      "/S"
+    ],
+    "exe_path": "C:/Program Files/7-Zip/7zFM.exe",
+    "status": "works"
+  },
+  {
+    "id": "notepad-plus-plus",
+    "name": "Notepad++",
+    "summary": "Éditeur de code léger et très populaire sous Windows.",
+    "category": "Développement",
+    "homepage": "https://notepad-plus-plus.org",
+    "installer_url": "https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/v8.7.9/npp.8.7.9.Installer.x64.exe",
+    "installer_sha256": "d3ced3c33d91bc8f09f9dbd315867b09158fa907fdd7454eaea15e933a32cada",
+    "installer_args": [
+      "/S"
+    ],
+    "exe_path": "C:/Program Files/Notepad++/notepad++.exe",
+    "status": "works"
+  },
+  {
+    "id": "putty",
+    "name": "PuTTY",
+    "summary": "Client SSH, Telnet et port série.",
+    "category": "Réseau",
+    "homepage": "https://www.chiark.greenend.org.uk/~sgtatham/putty/",
+    "installer_url": "https://the.earth.li/~sgtatham/putty/0.83/w64/putty-64bit-0.83-installer.msi",
+    "installer_sha256": "aa8e5036d973688f1e8622fbe9ab22e037346e0def0197bf5e7cdf37da4e223d",
+    "installer_args": [
+      "/qn"
+    ],
+    "exe_path": "C:/Program Files/PuTTY/putty.exe",
+    "status": "works"
+  },
+  {
+    "id": "ltspice",
+    "name": "LTspice",
+    "summary": "Simulateur de circuits SPICE d'Analog Devices, gratuit.",
+    "category": "Électronique",
+    "homepage": "https://www.analog.com/ltspice",
+    "installer_url": "https://ltspice.analog.com/software/LTspice64.msi",
+    "installer_args": [
+      "/qn"
+    ],
+    "exe_path": "C:/Program Files/ADI/LTspice/LTspice.exe",
+    "status": "works"
+  },
+  {
+    "id": "multisim",
+    "name": "NI Multisim",
+    "summary": "Simulation de circuits de National Instruments.",
+    "category": "Électronique",
+    "homepage": "https://www.ni.com/fr/support/downloads/software-products/download.multisim.html",
+    "user_provides_installer": true,
+    "winetricks": [
+      "corefonts",
+      "vcrun2019",
+      "dotnet48"
+    ],
+    "exe_path": "C:/Program Files (x86)/National Instruments/Circuit Design Suite 14.3/multisim.exe",
+    "status": "broken",
+    "notes": "Le NI License Manager et les pilotes NI ne fonctionnent pas sous Wine. Alternative : LTspice (catalogue) ou une VM Windows ARM."
+  }
+]
