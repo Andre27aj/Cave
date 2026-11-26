@@ -26,7 +26,7 @@ struct SettingsView: View {
                     }
                 }
                 LabeledContent("winetricks", value: Winetricks(paths: model.paths).locate() == nil ? "téléchargé au premier usage" : "prêt")
-                LabeledContent("cabextract", value: Winetricks.hasCabextract ? "prêt" : "absent — brew install cabextract")
+                LabeledContent("cabextract", value: Winetricks.hasCabextract ? "prêt" : "absent — scripts/install-cabextract.sh")
             }
 
             SwiftUI.Section("Recettes communautaires") {

@@ -85,7 +85,7 @@ struct AppSettingsView: View {
                 .disabled(verbs.trimmingCharacters(in: .whitespaces).isEmpty || job != nil)
             }
             if !Winetricks.hasCabextract {
-                Text("Astuce : beaucoup de dépendances demandent cabextract → `brew install cabextract`.")
+                Text("Astuce : beaucoup de dépendances demandent cabextract → `scripts/install-cabextract.sh`.")
                     .font(.caption).foregroundStyle(.orange)
             }
             LabeledContent("Outils Wine") {

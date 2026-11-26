@@ -15,9 +15,19 @@ public struct Winetricks: Sendable {
         return options.first(where: fm.isExecutableFile(atPath:)).map { URL(fileURLWithPath: $0) }
     }
 
-    /// cabextract est requis par beaucoup de verbes (vcrun*, corefonts…) : `brew install cabextract`.
+    /// cabextract est requis par beaucoup de verbes (vcrun*, corefonts…).
+    /// Cherché dans le dossier Tools de Cave (scripts/install-cabextract.sh), le bundle, puis Homebrew.
+    public static func cabextractLocations(_ paths: CavePaths = .default) -> [String] {
+        var list = [paths.tools.appendingPathComponent("cabextract").path]
+        if let helpers = Bundle.main.executableURL?.deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Helpers/cabextract") {
+            list.append(helpers.path)
+        }
+        return list + ["/opt/homebrew/bin/cabextract", "/usr/local/bin/cabextract"]
+    }
+
     public static var hasCabextract: Bool {
-        ["/opt/homebrew/bin/cabextract", "/usr/local/bin/cabextract"].contains(where: FileManager.default.isExecutableFile(atPath:))
+        cabextractLocations().contains(where: FileManager.default.isExecutableFile(atPath:))
     }
 
     public func ensureInstalled() async throws -> URL {
@@ -39,8 +49,20 @@ public struct Winetricks: Sendable {
         let script = try await ensureInstalled()
         var env = runner.environment(for: bottle)
         env["WINETRICKS_LATEST_VERSION_CHECK"] = "disabled"
+        // Rend visible le cabextract de Cave (Tools/ ou Helpers/) pour winetricks.
+        let extraDirs = Self.cabextractLocations(paths).map { URL(fileURLWithPath: $0).deletingLastPathComponent().path }
+        env["PATH"] = (extraDirs + [env["PATH"] ?? "/usr/bin:/bin"]).joined(separator: ":")
         try await Shell.run(script, ["-q", "--unattended"] + verbs, environment: env,
                             log: runner.bottles.log(bottle.id, "winetricks"), check: true)
         await runner.waitForServer(bottle)
+        // Certains verbes (dotnet48…) passent la bouteille en Windows 7 sans la remettre : on restaure.
+        try await runner.setWindowsVersion(bottle, bottle.windowsVersion)
+        // Avec le vrai .NET, les fenêtres WPF restent blanches sous Wine : rendu logiciel.
+        if verbs.contains(where: { $0.hasPrefix("dotnet") }) {
+            try await runner.run(bottle, ["reg", "add", #"HKCU\Software\Microsoft\Avalon.Graphics"#,
+                                          "/v", "DisableHWAcceleration", "/t", "REG_DWORD", "/d", "1", "/f"],
+                                 logName: "setup", check: true)
+            await runner.waitForServer(bottle)
+        }
     }
 }

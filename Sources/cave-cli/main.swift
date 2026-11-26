@@ -50,7 +50,7 @@ do {
             print("Wine    : introuvable")
         }
         print("winetricks : \(Winetricks(paths: paths).locate()?.path ?? "sera téléchargé au besoin")")
-        print("cabextract : \(Winetricks.hasCabextract ? "ok" : "absent (brew install cabextract)")")
+        print("cabextract : \(Winetricks.hasCabextract ? "ok" : "absent (scripts/install-cabextract.sh)")")
         print("Bouteilles : \(bottles.list().count) — Applis : \(library.load().count)")
 
     case "install-wine":

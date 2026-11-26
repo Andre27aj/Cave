@@ -25,7 +25,7 @@ Pré-requis : macOS 14+, Xcode, Rosetta (`softwareupdate --install-rosetta`).
 Wine est détecté automatiquement (`/Applications/Wine Stable.app`, Homebrew…) ; sinon
 **Réglages → Installer Wine** télécharge un build [Gcenx](https://github.com/Gcenx/macOS_Wine_builds)
 dans `~/Library/Application Support/Cave/Wine`.
-Pour la plupart des dépendances winetricks : `brew install cabextract`.
+Pour la plupart des dépendances winetricks il faut cabextract : `brew install cabextract`, ou `scripts/install-cabextract.sh` (le compile et le range dans le dossier de Cave).
 
 ## Lancer n'importe quelle appli Windows
 
