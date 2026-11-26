@@ -40,6 +40,10 @@ Pour la plupart des dépendances winetricks il faut cabextract : `brew install c
   sans rien copier (lancé via le lecteur `Z:`) — pratique pour un disque externe plein de jeux.
 - Réglages par appli : version de Windows, DXVK, **HUD Metal (FPS)**, **msync**, dépendances winetricks.
 
+Applis .NET / WPF (ex. NI Package Manager, testé OK) : `cave winetricks <bouteille> corefonts dotnet48`.
+Après un verbe `dotnet*`, Cave remet la version de Windows de la bouteille (dotnet48 la passe en Windows 7)
+et active le rendu logiciel WPF (sinon fenêtres blanches).
+
 Limites de Wine : les jeux avec anti-triche noyau (Valorant, Fortnite…), les pilotes matériels et certains DRM
 ne marchent pas, quelle que soit l'interface.
 
